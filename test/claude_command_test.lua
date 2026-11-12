@@ -199,7 +199,7 @@ test("sandbox: wrapper prefixes the command", function()
 	local claude = load_claude(true)
 	local cmd = claude.command({ "-p" }, "claude")
 	eq(
-		SANDBOX_PATH .. " /usr/local/bin/claude --dangerously-skip-permissions -p",
+		SANDBOX_PATH .. " --agent=claude --docker /usr/local/bin/claude --dangerously-skip-permissions -p",
 		cmd,
 		"command"
 	)
@@ -214,8 +214,21 @@ test("sandbox: context dirs add sorted --add-dirs (shellescaped)", function()
 	})
 	eq(
 		SANDBOX_PATH
+			.. " --agent=claude --docker"
 			.. " '--add-dirs=/a/first:/m/middle:/z/last'"
 			.. " /usr/local/bin/claude --dangerously-skip-permissions",
+		cmd,
+		"command"
+	)
+end)
+
+test("sandbox: --docker follows --agent and precedes --add-dirs", function()
+	local claude = load_claude(true)
+	local cmd = claude.command({}, "codex", { ["/a/dir"] = true })
+	eq(
+		SANDBOX_PATH
+			.. " --agent=codex --docker '--add-dirs=/a/dir'"
+			.. " /usr/local/bin/codex --approve-for-me",
 		cmd,
 		"command"
 	)
@@ -225,7 +238,7 @@ test("sandbox: empty context_directories omits --add-dirs", function()
 	local claude = load_claude(true)
 	local cmd = claude.command({}, "claude", {})
 	eq(
-		SANDBOX_PATH .. " /usr/local/bin/claude --dangerously-skip-permissions",
+		SANDBOX_PATH .. " --agent=claude --docker /usr/local/bin/claude --dangerously-skip-permissions",
 		cmd,
 		"command"
 	)
@@ -234,13 +247,13 @@ end)
 test("sandbox: nil context_directories omits --add-dirs", function()
 	local claude = load_claude(true)
 	local cmd = claude.command({}, "opencode", nil)
-	eq(SANDBOX_PATH .. " /usr/local/bin/opencode --mini", cmd, "command")
+	eq(SANDBOX_PATH .. " --agent=opencode --docker /usr/local/bin/opencode --mini", cmd, "command")
 end)
 
 test("sandbox: opencode --mini sits after the binary, inside the wrapper", function()
 	local claude = load_claude(true)
 	eq(
-		SANDBOX_PATH .. " /usr/local/bin/opencode --mini",
+		SANDBOX_PATH .. " --agent=opencode --docker /usr/local/bin/opencode --mini",
 		claude.command({}, "opencode"),
 		"command"
 	)

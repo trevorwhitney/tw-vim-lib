@@ -4,6 +4,11 @@ local SANDBOX_WRAPPER = vim.fn.expand("~/.config/sandbox-exec/run-sandboxed.sh")
 local sandbox_available = vim.fn.executable(SANDBOX_WRAPPER) == 1
 local sandbox_warned = false
 
+-- Pass --docker to the sandbox wrapper so the sandboxed agent gets Docker
+-- access through its policy-enforcing proxy. Set to false to give sessions no
+-- Docker access at all.
+local SANDBOX_DOCKER = true
+
 local AUTOMATIC_PERMISSION_FLAGS = {
 	claude = { "--dangerously-skip-permissions" },
 	codex = { "--approve-for-me" },
@@ -70,6 +75,9 @@ function M.command(args, command_name, context_directories, automatic_permission
 	if sandbox_available then
 		table.insert(command, SANDBOX_WRAPPER)
 		table.insert(command, "--agent=" .. command_name)
+		if SANDBOX_DOCKER then
+			table.insert(command, "--docker")
+		end
 
 		-- --add-dirs for context directories (sorted for determinism)
 		if context_directories and not vim.tbl_isempty(context_directories) then
