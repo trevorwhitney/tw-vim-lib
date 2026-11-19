@@ -32,6 +32,11 @@ Codex, and Pi: toggle panels, send selections and file context, and use `gf`
 on a path in agent output to open it in an editor pane. Fullscreen agents
 switch to a split when you open a file.
 
+`\a` toggles the right agent panel. `\A` toggles the visible agent between
+fullscreen and a right split, preserving its session and panel index. With
+multiple panels, it uses the focused agent, or the active panel when invoked
+from the editor. It never starts a new session; a panel must already be open.
+
 ### Sidebar
 
 - `<leader>cv` toggles the agent sidebar.

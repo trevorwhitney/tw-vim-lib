@@ -70,6 +70,141 @@ describe("fullscreen edgy opt-out", function()
 	end)
 end)
 
+describe("visible agent fullscreen toggle", function()
+	local agent, claude_mod, file_buf, editor_win, launches
+
+	before_each(function()
+		agent, claude_mod = helpers.reset_and_mock(true)
+		launches = 0
+		claude_mod.command = function()
+			launches = launches + 1
+			return "sleep 30"
+		end
+		vim.cmd("enew | only")
+		file_buf = vim.api.nvim_get_current_buf()
+		editor_win = vim.api.nvim_get_current_win()
+		require("tw.agent.commands").setup_autocmds(agent)
+	end)
+
+	after_each(function()
+		agent.agent_fullscreen = false
+		for _, _, _, job_id in agent._iter_all_instances() do
+			if job_id then
+				pcall(vim.fn.jobstop, job_id)
+			end
+		end
+		vim.cmd("enew | only")
+		for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+			if vim.api.nvim_buf_get_name(buf):match("agent://") then
+				pcall(vim.api.nvim_buf_delete, buf, { force = true })
+			end
+		end
+	end)
+
+	it("moves the visible nondefault instance from the editor without launching another session", function()
+		vim.api.nvim_buf_set_lines(file_buf, 0, -1, false, { "unsaved edits" })
+		agent.Open("codex", nil, "vsplit", 3)
+		local inst = agent._get_instance("codex", 3)
+		vim.api.nvim_set_current_win(editor_win)
+
+		assert.is_true(agent.ToggleFullscreen())
+
+		assert.equals(1, #vim.api.nvim_tabpage_list_wins(0))
+		assert.equals(inst.buf, vim.api.nvim_get_current_buf())
+		assert.equals(inst.job_id, agent.active_job_id)
+		assert.equals(-1, vim.fn.jobwait({ inst.job_id }, 0)[1])
+		assert.equals("codex", agent.active_mode)
+		assert.equals(3, agent.active_index)
+		assert.is_true(vim.b[inst.buf].edgy_disable)
+		assert.same({ "unsaved edits" }, vim.api.nvim_buf_get_lines(file_buf, 0, -1, false))
+		assert.equals(1, launches)
+	end)
+
+	it("toggles back to the previous file and the same agent once", function()
+		vim.api.nvim_buf_set_lines(file_buf, 0, -1, false, { "one", "two", "three" })
+		vim.api.nvim_win_set_cursor(editor_win, { 2, 1 })
+		agent.Open("claude", nil, "vsplit", 2)
+		local inst = agent._get_instance("claude", 2)
+		agent.ToggleFullscreen()
+
+		assert.is_true(agent.ToggleFullscreen())
+
+		assert.equals(2, #vim.api.nvim_tabpage_list_wins(0))
+		assert.equals(file_buf, vim.api.nvim_win_get_buf(editor_win))
+		assert.same({ 2, 1 }, vim.api.nvim_win_get_cursor(editor_win))
+		assert.equals(inst.buf, vim.api.nvim_get_current_buf())
+		assert.equals(inst.job_id, agent.active_job_id)
+		assert.is_false(agent.agent_fullscreen)
+		assert.is_false(vim.b[inst.buf].edgy_disable)
+		assert.equals(1, launches)
+	end)
+
+	it("prefers the focused panel over the most recently opened agent", function()
+		agent.Open("codex", nil, "vsplit", 2)
+		local focused = agent._get_instance("codex", 2)
+		local focused_win = vim.api.nvim_get_current_win()
+		agent.Open("claude", nil, "vsplit", 0)
+		local other = agent._get_instance("claude", 0)
+		vim.api.nvim_set_current_win(focused_win)
+
+		agent.ToggleFullscreen()
+
+		assert.equals(focused.buf, vim.api.nvim_get_current_buf())
+		assert.equals(focused.job_id, agent.active_job_id)
+		assert.equals(-1, vim.fn.jobwait({ other.job_id }, 0)[1])
+		assert.equals(2, launches)
+	end)
+
+	it("uses the active visible panel when invoked from the editor", function()
+		agent.Open("codex", nil, "vsplit", 1)
+		agent.Open("claude", nil, "vsplit", 4)
+		local inst = agent._get_instance("claude", 4)
+		vim.api.nvim_set_current_win(editor_win)
+
+		agent.ToggleFullscreen()
+
+		assert.equals(inst.buf, vim.api.nvim_get_current_buf())
+		assert.equals(inst.job_id, agent.active_job_id)
+		assert.equals(2, launches)
+	end)
+
+	it("restores the split automatically when a file is opened", function()
+		agent.Open("codex", nil, "vsplit", 3)
+		local inst = agent._get_instance("codex", 3)
+		agent.ToggleFullscreen()
+
+		vim.api.nvim_set_current_buf(file_buf)
+
+		assert.equals(2, #vim.api.nvim_tabpage_list_wins(0))
+		assert.is_true(helpers.buf_visible(inst.buf))
+		assert.equals(file_buf, vim.api.nvim_get_current_buf())
+		assert.is_false(agent.agent_fullscreen)
+		assert.is_false(vim.b[inst.buf].edgy_disable)
+		assert.equals(1, launches)
+	end)
+
+	it("returns a startup fullscreen agent to a split without starting another session", function()
+		vim.cmd("enew")
+		agent.agent_fullscreen = true
+		agent.Open("codex", nil, "current", 2)
+		local inst = agent._get_instance("codex", 2)
+
+		agent.ToggleFullscreen()
+
+		assert.equals(2, #vim.api.nvim_tabpage_list_wins(0))
+		assert.equals(inst.buf, vim.api.nvim_get_current_buf())
+		assert.is_false(agent.agent_fullscreen)
+		assert.is_false(vim.b[inst.buf].edgy_disable)
+		assert.equals(1, launches)
+	end)
+
+	it("does not launch an agent when no panel is open", function()
+		assert.is_false(agent.ToggleFullscreen())
+		assert.equals(file_buf, vim.api.nvim_get_current_buf())
+		assert.equals(0, launches)
+	end)
+end)
+
 describe("fullscreen agent args", function()
 	local agent, claude_mod, captured, captured_auto_permissions
 

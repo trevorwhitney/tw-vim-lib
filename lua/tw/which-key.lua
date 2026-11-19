@@ -300,6 +300,15 @@ local function mapKeys(wk)
 			remap = false,
 		},
 		{
+			"\\A",
+			function()
+				require("tw.agent").ToggleFullscreen()
+			end,
+			desc = "Toggle Agent Fullscreen",
+			nowait = true,
+			remap = false,
+		},
+		{
 			"\\D",
 			function()
 				local trouble = require("trouble")

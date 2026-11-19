@@ -789,6 +789,67 @@ function M._fullscreen_with_count(mode, visual)
 	M._fullscreen_with_count_explicit(mode, vim.v.count, visual)
 end
 
+local fullscreen_editor
+
+-- Move an existing visible panel without opening or restarting any agent.
+-- Prefer the focused panel, then the active panel, then the first visible one.
+function M.ToggleFullscreen()
+	local current_buf = vim.api.nvim_get_current_buf()
+	local target
+	for _, entry in ipairs(visible_agent_wins()) do
+		target = target or entry
+		if entry.mode == M.active_mode and entry.idx == M.active_index then
+			target = entry
+		end
+		if vim.api.nvim_win_get_buf(entry.win) == current_buf then
+			target = entry
+			break
+		end
+	end
+	if not target then
+		vim.notify("No agent panel is open", vim.log.levels.INFO)
+		return false
+	end
+
+	local buf = vim.api.nvim_win_get_buf(target.win)
+	if M.agent_fullscreen then
+		-- Clear the flag before entering the editor so the BufEnter handler
+		-- does not also create a split.
+		M.agent_fullscreen = false
+		vim.api.nvim_set_current_win(target.win)
+		local editor_buf = fullscreen_editor and fullscreen_editor.buf or vim.fn.bufnr("#")
+		if editor_buf > 0 and vim.api.nvim_buf_is_valid(editor_buf) and vim.bo[editor_buf].buftype == "" then
+			vim.api.nvim_set_current_buf(editor_buf)
+			if fullscreen_editor then
+				vim.fn.winrestview(fullscreen_editor.view)
+			end
+		else
+			vim.cmd("enew")
+		end
+		fullscreen_editor = nil
+		vim.b[buf].edgy_disable = false
+		terminal.open_buffer_in_new_window("vsplit", buf)
+	else
+		M.CloseDrawer()
+		vim.api.nvim_set_current_win(editor_win())
+		fullscreen_editor = {
+			buf = vim.api.nvim_get_current_buf(),
+			view = vim.fn.winsaveview(),
+		}
+		vim.b[buf].edgy_disable = true
+		M.agent_fullscreen = true
+		terminal.open_buffer_in_new_window("current", buf)
+		pcall(vim.cmd, "only")
+	end
+
+	local inst = get_instance(target.mode, target.idx)
+	M.active_mode, M.active_index = target.mode, target.idx
+	M.active_buf, M.active_job_id = buf, inst and inst.job_id or nil
+	notify_sidebar_refresh()
+	vim.cmd("startinsert")
+	return true
+end
+
 --- Cycle through alive sessions of default_mode.
 --- direction: 1 for next, -1 for previous.
 function M.CycleSession(direction)
@@ -1195,6 +1256,7 @@ function M._restore_agent_updatetime_if_no_agents()
 end
 
 function M.cleanup()
+	fullscreen_editor = nil
 	-- Clean up all mode buffers and jobs
 	for _, _, buf, job_id in iter_all_instances() do
 		if job_id and vim.fn.jobwait({ job_id }, 0)[1] == -1 then
