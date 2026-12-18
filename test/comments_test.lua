@@ -173,8 +173,9 @@ test("flush sends the assembled blob via the send seam and clears", function()
 	}
 	comments._marked_bufs = { [1] = true }
 	local sent
-	comments._send = function(count, blob)
+	comments._send = function(count, blob, on_done)
 		sent = { count = count, blob = blob }
+		on_done(true)
 	end
 	comments.flush(3)
 	eq(3, sent.count, "count forwarded")

@@ -9,6 +9,7 @@ local ns = vim.api.nvim_create_namespace(NS_NAME)
 M._batch = {}
 
 M._marked_bufs = {}
+local flushing = false
 
 -- Seam: production wraps vim.api; the standalone suite swaps in a Lua fake.
 M._extmark_ops = {
@@ -94,19 +95,23 @@ function M._resolve_entry_range(entry)
 	return entry.start_line, entry.end_line
 end
 
--- Seam: the real path routes through _send_with_count, which also opens/focuses
--- the agent window and leaves the prompt unsubmitted for the user to send.
-M._send = function(count, blob)
-	require("tw.agent")._send_with_count("SendText", count, blob, false)
+M._send = function(count, blob, on_done)
+	require("tw.agent")._send_with_count("SendText", count, blob, false, on_done)
 end
 
 function M.flush(count)
+	if flushing then
+		vim.notify("Agent comments are already being sent", vim.log.levels.INFO)
+		return
+	end
 	if #M._batch == 0 then
 		vim.notify("No pending agent comments", vim.log.levels.INFO)
 		return
 	end
 	local entries = {}
+	local sending = {}
 	for _, entry in ipairs(M._batch) do
+		sending[entry] = true
 		local start_line, end_line = M._resolve_entry_range(entry)
 		entries[#entries + 1] = {
 			file = entry.file,
@@ -115,8 +120,24 @@ function M.flush(count)
 			body = entry.body,
 		}
 	end
-	M._send(count, M._build_blob(entries))
-	M.clear()
+	flushing = true
+	M._send(count, M._build_blob(entries), function(delivered)
+		flushing = false
+		if not delivered then
+			return
+		end
+
+		local pending, marked_bufs = {}, {}
+		for _, entry in ipairs(M._batch) do
+			if sending[entry] then
+				M._extmark_ops.del(entry.bufnr, entry.extmark_id)
+			else
+				pending[#pending + 1] = entry
+				marked_bufs[entry.bufnr] = true
+			end
+		end
+		M._batch, M._marked_bufs = pending, marked_bufs
+	end)
 end
 
 local SIGN_TEXT = "▌"
@@ -216,14 +237,12 @@ function M.add()
 	end
 
 	local util = require("tw.agent.util")
-	local Path = require("plenary.path")
 	local resolved, repo_root = util.resolve_file_path(bufname)
 	if not resolved then
 		vim.notify("Cannot resolve file path in this buffer", vim.log.levels.WARN)
 		return
 	end
-	local git_root = repo_root or util.get_git_root()
-	local file = Path:new(resolved):make_relative(git_root)
+	local file = util.reference_path(resolved, repo_root, require("tw.agent").herdr_mode)
 
 	local title = " Comment @" .. M._render_range(file, start_line, end_line) .. " "
 	open_capture_window(title, function(body)
@@ -289,7 +308,7 @@ function M.setup(_)
 				local count = vim.v.count
 				M.flush(count)
 			end,
-			desc = "Flush agent comments (count = instance idx)",
+			desc = "Flush agent comments",
 		},
 		{
 			"<leader>cq",

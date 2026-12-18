@@ -29,6 +29,7 @@ _G.claude_log = log
 M.default_mode = "claude"
 M.active_mode = "none" -- currently visible mode, or "none" when no agent is shown
 M.active_index = 0 -- idx of the visible/last-shown instance
+M.herdr_mode = false
 
 -- Active buffer/job_id points to the currently visible buffer
 M.active_buf = nil
@@ -261,18 +262,14 @@ local function start_new_agent_job(args, window_type, mode, idx, launch_options)
 	end, 500)
 end
 
-local function send(job_id, args)
-	if not job_id then
-		log.warn("No job to send to")
-		return
-	end
-	local text = ""
+local function send_text(args)
 	if type(args) == "string" then
-		text = args
-	elseif type(args) == "table" and args and #args > 0 then
-		text = table.concat(args, " ")
+		return args
 	end
-	vim.fn.chansend(job_id, text)
+	if type(args) == "table" then
+		return table.concat(args, " ")
+	end
+	return ""
 end
 
 local function confirmOpenAndDo(callback, args, window_type, target_mode, target_idx)
@@ -537,9 +534,12 @@ M._alive_instances = alive_instances
 --             targets default_mode#0).
 -- count 1-9:  (active_mode || default_mode, count)
 -- count > 9:  notify and drop
-local function resolve_send_target(count, on_target)
+local function resolve_send_target(count, on_target, on_cancel)
 	if count > 9 then
 		vim.notify(string.format("Agent instance index must be 0-9 (got %d)", count), vim.log.levels.WARN)
+		if on_cancel then
+			on_cancel(false)
+		end
 		return
 	end
 
@@ -566,6 +566,8 @@ local function resolve_send_target(count, on_target)
 			local chosen = win and by_win[win]
 			if chosen then
 				on_target(chosen.mode, chosen.idx)
+			elseif on_cancel then
+				on_cancel(false)
 			end
 		end)
 		return
@@ -588,6 +590,8 @@ local function resolve_send_target(count, on_target)
 	}, function(choice)
 		if choice then
 			on_target(choice.mode, choice.idx)
+		elseif on_cancel then
+			on_cancel(false)
 		end
 	end)
 end
@@ -924,10 +928,16 @@ local function submit(job_id)
 	end, 500)
 end
 
--- Internal dispatcher: resolves the target via resolve_send_target (which may
--- prompt and may drop the send on cancel), ensures the target instance is
--- alive and visible via confirmOpenAndDo, then runs the named send function's
--- logic with an explicit job_id (no reliance on M.active_job_id).
+local context_sends = {
+	SendText = true,
+	SendSelection = true,
+	SendSymbol = true,
+	SendFile = true,
+	SendOpenBuffers = true,
+}
+
+-- Route text to Herdr or to a local terminal. on_done reports delivery to callers
+-- that need to retain their payload on failure or cancellation.
 --
 -- Send payloads (references, commands, file lists) must be fully built by the
 -- caller BEFORE this runs: resolution can prompt, so nothing here or in the
@@ -936,50 +946,50 @@ end
 -- Exposed as M._send_with_count so tests and keymap wrappers can call it
 -- with an explicit count (vim.v.count is read-only and can't be set from
 -- Lua, so tests pass count directly).
-function M._send_with_count(fn_name, count, ...)
-	local extra = { ... }
+function M._send_with_count(fn_name, count, args, submit_after, on_done)
+	if not context_sends[fn_name] and fn_name ~= "SendCommand" then
+		log.warn("Unknown send function: " .. tostring(fn_name))
+		return
+	end
+	local text = send_text(args)
+	submit_after = fn_name == "SendOpenBuffers" or submit_after
+	if M.herdr_mode and context_sends[fn_name] then
+		require("tw.agent.herdr").send(text, submit_after, count > 0, on_done)
+		return
+	end
+
 	resolve_send_target(count, function(mode, idx)
 		confirmOpenAndDo(function()
 			local inst = get_instance(mode, idx)
 			if not inst or not inst.job_id then
 				log.warn(string.format("Send target %s#%d has no job_id", mode, idx))
+				if on_done then
+					on_done(false)
+				end
 				return
 			end
 			local job_id = inst.job_id
 
 			if fn_name == "SendCommand" then
-				local args = extra[1]
-				local submit_after = extra[2] or false
 				vim.fn.chansend(job_id, "!")
 				vim.defer_fn(function()
-					send(job_id, args)
+					vim.fn.chansend(job_id, text)
 					if submit_after then
 						submit(job_id)
 					end
 				end, 500)
-			elseif fn_name == "SendText" then
-				local args = extra[1]
-				local submit_after = extra[2] or false
-				send(job_id, args)
-				if submit_after then
-					submit(job_id)
-				end
-			elseif fn_name == "SendSelection" then
-				-- precomputed reference text passed in via extra[1]
-				send(job_id, extra[1])
-			elseif fn_name == "SendSymbol" then
-				send(job_id, extra[1]) -- precomputed reference
-			elseif fn_name == "SendFile" then
-				send(job_id, extra[1]) -- precomputed reference
-			elseif fn_name == "SendOpenBuffers" then
-				-- Three-line context message; submit after
-				send(job_id, extra[1])
+				return
+			end
+
+			local bytes = vim.fn.chansend(job_id, text)
+			if submit_after then
 				submit(job_id)
-			else
-				log.warn("Unknown send function: " .. tostring(fn_name))
+			end
+			if on_done then
+				on_done(bytes > 0)
 			end
 		end, nil, "vsplit", mode, idx)
-	end)
+	end, on_done)
 end
 
 function M.SendCommand(args, submit_after)
@@ -996,14 +1006,12 @@ end
 
 function M.SendSelection()
 	local count = vim.v.count -- Snapshot BEFORE any normal! commands clobber it
-	local Path = require("plenary.path")
 	local filename, repo_root = util.resolve_file_path()
 	if not filename then
 		vim.notify("Cannot resolve file path in this buffer", vim.log.levels.WARN)
 		return
 	end
-	local git_root = repo_root or util.get_git_root()
-	local rel_path = Path:new(filename):make_relative(git_root)
+	local path = util.reference_path(filename, repo_root, M.herdr_mode)
 
 	vim.cmd('normal! "sy')
 	local start_line = vim.fn.line("'<")
@@ -1012,49 +1020,44 @@ function M.SendSelection()
 
 	local reference
 	if start_line == end_line then
-		reference = "@" .. rel_path .. ":" .. start_line .. " "
+		reference = "@" .. path .. ":" .. start_line .. " "
 	else
-		reference = "@" .. rel_path .. ":" .. start_line .. "-" .. end_line .. " "
+		reference = "@" .. path .. ":" .. start_line .. "-" .. end_line .. " "
 	end
 
 	M._send_with_count("SendSelection", count, reference)
 end
 
 function M.SendSymbol()
-	local Path = require("plenary.path")
 	local filename, repo_root = util.resolve_file_path()
 	if not filename then
 		vim.notify("Cannot resolve file path in this buffer", vim.log.levels.WARN)
 		return
 	end
-	local git_root = repo_root or util.get_git_root()
-	local rel_path = Path:new(filename):make_relative(git_root)
+	local path = util.reference_path(filename, repo_root, M.herdr_mode)
 	local word = vim.fn.expand("<cword>")
 	local line_num = vim.fn.line(".")
-	local reference = word .. " @" .. rel_path .. ":" .. line_num .. " "
+	local reference = word .. " @" .. path .. ":" .. line_num .. " "
 
 	M._send_with_count("SendSymbol", vim.v.count, reference)
 end
 
 function M.SendFile()
-	local Path = require("plenary.path")
 	local filename, repo_root = util.resolve_file_path()
 	if not filename then
 		vim.notify("Cannot resolve file path in this buffer", vim.log.levels.WARN)
 		return
 	end
-	local git_root = repo_root or util.get_git_root()
-	local rel_path = Path:new(filename):make_relative(git_root)
-	local reference = "@" .. rel_path .. " "
+	local reference = "@" .. util.reference_path(filename, repo_root, M.herdr_mode) .. " "
 
 	M._send_with_count("SendFile", vim.v.count, reference)
 end
 
 function M.SendOpenBuffers()
-	local files = util.get_buffer_files()
+	local files = util.get_buffer_files(M.herdr_mode)
 
 	if #files == 0 then
-		vim.notify("No file buffers found to pass to Claude", vim.log.levels.WARN)
+		vim.notify("No file buffers found to send to an agent", vim.log.levels.WARN)
 		return
 	end
 
@@ -1409,6 +1412,7 @@ end
 
 function M.setup(opts)
 	opts = opts or {}
+	M.herdr_mode = (opts.mode or vim.env.TW_AGENT_MODE) == "herdr"
 
 	-- Configure buffer settings
 	if opts.buffer_config then

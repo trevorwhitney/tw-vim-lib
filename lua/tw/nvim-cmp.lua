@@ -66,6 +66,10 @@ local function configure()
 	end
 	local selectOnlyOrNext = cmp.mapping({
 		i = function(fallback)
+			local cursortab = package.loaded.cursortab
+			if cursortab and cursortab.accept() then
+				return
+			end
 			if cmp.visible() and has_words_before() then
 				if #cmp.get_entries() == 1 then
 					cmp.confirm({ select = true })

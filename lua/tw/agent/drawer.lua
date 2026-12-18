@@ -38,6 +38,23 @@ local function sidebar_is_open()
 	return sidebar().is_open()
 end
 
+local function use_herdr_tree(action)
+	if vim.env.HERDR_NVIM_HOST ~= "app" or not require("tw.agent").herdr_mode then
+		return false
+	end
+
+	local ok, app = pcall(require, "herdr-nvim.app")
+	if not ok or type(app[action]) ~= "function" or type(app.tree_mode) ~= "function" then
+		return false
+	end
+	if app.tree_mode() ~= "native" then
+		return false
+	end
+
+	app[action]()
+	return true
+end
+
 -- The drawer is "open" if either half is showing.
 function M.is_open()
 	return state.tree.is_open() or sidebar_is_open()
@@ -62,10 +79,20 @@ function M.close()
 end
 
 function M.toggle()
+	if use_herdr_tree("toggle") then
+		return
+	end
+
 	if M.is_open() then
 		M.close()
 	else
 		M.open()
+	end
+end
+
+function M.reveal_file()
+	if not use_herdr_tree("reveal") then
+		vim.cmd("NvimTreeFindFile")
 	end
 end
 

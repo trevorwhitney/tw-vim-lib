@@ -85,8 +85,9 @@ describe("comments add + anchor", function()
 	it("flush sends the assembled blob through _send_with_count and clears", function()
 		package.loaded["tw.agent"] = { _send_with_count = function() end }
 		local captured
-		package.loaded["tw.agent"]._send_with_count = function(fn_name, count, blob, submit_after)
+		package.loaded["tw.agent"]._send_with_count = function(fn_name, count, blob, submit_after, on_done)
 			captured = { fn_name = fn_name, count = count, blob = blob, submit_after = submit_after }
+			on_done(true)
 		end
 
 		local buf = scratch_file({ "a", "b", "c", "d" })

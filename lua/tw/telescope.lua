@@ -21,6 +21,7 @@ local function configure()
 			},
 		},
 		defaults = {
+			layout_strategy = "vertical",
 			mappings = {
 				i = { ["<C-q>"] = openTroubleQF },
 				n = { ["<C-q>"] = openTroubleQF },

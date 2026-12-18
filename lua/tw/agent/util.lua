@@ -133,12 +133,19 @@ function M.resolve_file_path(bufname)
 	return repo_root .. "/" .. rel_path, repo_root
 end
 
-function M.get_buffer_files()
+function M.reference_path(filename, repo_root, absolute)
+	if absolute then
+		return vim.fn.fnamemodify(filename, ":p")
+	end
+	return Path:new(filename):make_relative(repo_root or M.get_git_root())
+end
+
+function M.get_buffer_files(absolute)
 	local files = {}
 	local seen = {}
 	local buffers = vim.api.nvim_list_bufs()
 	-- Hoist git root lookup above loop — avoid per-buffer subprocess spawning
-	local fallback_root = M.get_git_root()
+	local fallback_root = not absolute and M.get_git_root() or nil
 
 	for _, buf in ipairs(buffers) do
 		if vim.bo[buf].buflisted then
@@ -149,9 +156,9 @@ function M.get_buffer_files()
 				-- Check if resolved path exists on disk
 				if vim.fn.filereadable(resolved) == 1 then
 					seen[resolved] = true
-					local git_root = repo_root or fallback_root
-					local rel_path = Path:new(resolved):make_relative(git_root)
-					table.insert(files, "@" .. rel_path)
+					local path = absolute and M.reference_path(resolved, nil, true)
+						or Path:new(resolved):make_relative(repo_root or fallback_root)
+					table.insert(files, "@" .. path)
 				end
 			end
 		end

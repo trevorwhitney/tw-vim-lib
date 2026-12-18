@@ -37,6 +37,39 @@ fullscreen and a right split, preserving its session and panel index. With
 multiple panels, it uses the focused agent, or the active panel when invoked
 from the editor. It never starts a new session; a panel must already be open.
 
+### Herdr
+
+Set the launch environment in `~/.config/herdr-nvim/config.toml` and restart
+the tab's Neovim daemon to pick it up.
+
+```toml
+[sidebar]
+nvim_env = ["TW_AGENT_MODE=herdr"]
+
+[app]
+tree_key = "<leader><Bslash>"
+```
+
+The embedded editor uses the `herdr-nvim` runtime to find live agents in its
+Herdr space. A single agent in the editor's tab is selected automatically.
+Multiple agents in that tab open a picker. If the tab has no agents, or you
+prefix a send with a count, the picker shows agents from the whole space.
+
+- Visual `<leader>c*` pastes a file and line range. In normal mode it pastes the word and its location.
+- `<leader>cf` pastes the current file reference.
+- `<leader>cc` queues a review comment and `<leader>cC` pastes the batch. Cancelled or failed sends keep the batch.
+- `<leader>cb` sends and submits the list of open files.
+
+Herdr references use absolute paths so they resolve to the editor's checkout
+when the agent runs in a different directory. Review the draft and press Enter
+in Herdr after pasting a selection, file, or comment batch.
+
+In the Herdr desktop app, the `tree_key` setting lets `<leader>\` toggle Files
+with focus in either Neovim or the tree. Hiding Files returns focus to Neovim
+and keeps the editor open. `<leader>[` also toggles Files from Neovim, and
+`<leader>|` opens the tree and focuses the current file.
+Set `tree = "nvim"` under `[app]` to use nvim-tree with these mappings.
+
 ### Sidebar
 
 - `<leader>cv` toggles the agent sidebar.

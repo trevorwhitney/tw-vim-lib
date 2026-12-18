@@ -53,7 +53,7 @@ local function mapKeys(wk)
 			function()
 				require("tw.agent.drawer").toggle()
 			end,
-			desc = "Toggle file tree + agent drawer",
+			desc = "Toggle file tree",
 			remap = false,
 		},
 		{
@@ -61,7 +61,7 @@ local function mapKeys(wk)
 			function()
 				require("tw.agent.drawer").toggle()
 			end,
-			desc = "Toggle file tree + agent drawer",
+			desc = "Toggle file tree",
 			remap = false,
 		},
 		{
@@ -171,8 +171,10 @@ local function mapKeys(wk)
 		},
 		{
 			"<leader>|",
-			"<cmd>NvimTreeFindFile<cr>",
-			desc = "NvimTree (Current File)",
+			function()
+				require("tw.agent.drawer").reveal_file()
+			end,
+			desc = "Reveal current file in tree",
 			remap = false,
 		},
 
