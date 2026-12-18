@@ -1,42 +1,30 @@
 local M = {}
 
 local function configureGitsigns()
-	require("gitsigns").setup({
+	local gitsigns = require("gitsigns")
+
+	-- Diffview uses buffer-local mappings on shared file buffers and removes them on detach.
+	local function map_hunk(keys, direction, desc)
+		vim.keymap.set("n", keys, function()
+			if vim.wo.diff or not vim.b.gitsigns_status_dict then
+				vim.cmd.normal({ vim.v.count1 .. keys, bang = true })
+			else
+				gitsigns.nav_hunk(direction)
+			end
+		end, { desc = desc })
+	end
+
+	map_hunk("]c", "next", "Next Git hunk")
+	map_hunk("[c", "prev", "Previous Git hunk")
+
+	gitsigns.setup({
 		current_line_blame = true,
 		-- highlight numbers instead of using the sign column
 		signcolumn = false,
 		numhl = true,
 		-- Show staged hunk signs, enables stage_hunk() to toggle (unstage) staged hunks
 		signs_staged_enable = true,
-		on_attach = function(bufnr)
-			local gs = package.loaded.gitsigns
-
-			local function map(mode, l, r, opts)
-				opts = opts or {}
-				opts.buffer = bufnr
-				vim.keymap.set(mode, l, r, opts)
-			end
-
-			map("n", "]c", function()
-				if vim.wo.diff then
-					return "]c"
-				end
-				vim.schedule(function()
-					gs.next_hunk()
-				end)
-				return "<Ignore>"
-			end, { expr = true })
-
-			map("n", "[c", function()
-				if vim.wo.diff then
-					return "[c"
-				end
-				vim.schedule(function()
-					gs.prev_hunk()
-				end)
-				return "<Ignore>"
-			end, { expr = true })
-
+		on_attach = function()
 			local keymap = {
 				{
 					"<leader>gS",
@@ -204,7 +192,7 @@ local function set_diffview_highlights(winid, ctx)
 	vim.wo[winid].winhl = winhl
 end
 
- function M.setupDiffview()
+function M.setupDiffview()
 	local actions = require("diffview.actions")
 	require("diffview").setup({
 		-- Lines unique to the old buffer are removals, even though Vim labels them DiffAdd.
