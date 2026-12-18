@@ -1,5 +1,5 @@
 local lsp = require("tw.lsp")
-local capabilities = require("cmp_nvim_lsp").default_capabilities()
+local capabilities = require("blink.cmp").get_lsp_capabilities()
 
 local project_name = vim.fn.fnamemodify(vim.fn.getcwd(), ":p:h:t")
 local home = vim.uv.os_getenv("HOME")

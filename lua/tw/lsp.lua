@@ -338,7 +338,7 @@ local function chain_on_attach(server)
 end
 
 local function setup_lspconfig(opts)
-	local capabilities = require("cmp_nvim_lsp").default_capabilities()
+	local capabilities = require("blink.cmp").get_lsp_capabilities()
 
 	-- servers wihtout additional customizations
 	local basic_servers = {

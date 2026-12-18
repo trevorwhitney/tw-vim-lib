@@ -1,1 +1,1 @@
-require("cmp").setup.buffer({ enabled = false })
+vim.b.completion = false

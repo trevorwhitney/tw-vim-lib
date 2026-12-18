@@ -2,7 +2,7 @@ return {
 	{
 		"neovim/nvim-lspconfig",
 		event = { "BufReadPre", "BufNewFile" },
-		dependencies = { "nvim-telescope/telescope.nvim" },
+		dependencies = { "nvim-telescope/telescope.nvim", "saghen/blink.cmp" },
 		config = function()
 			local tw_config = require("tw.config")
 			local opts = tw_config.get()

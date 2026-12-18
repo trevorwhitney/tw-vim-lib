@@ -55,6 +55,7 @@ let
         bash-language-server
         ccls # c++ language server
         codespell
+        copilot-language-server
         dockerfile-language-server
         eslint
         eslint_d
