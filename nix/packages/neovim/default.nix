@@ -94,6 +94,20 @@ let
     else
       [ ];
 
+  cc =
+    if pkgs.stdenv.isDarwin then
+      pkgs.stdenv.cc.overrideAttrs
+        (old: {
+          # The Nix Darwin SDK ships libresolv separately. Outside a dev shell,
+          # the SDK setup hooks do not add its headers and library for cgo.
+          postFixup = old.postFixup + ''
+            echo "-isystem ${lib.getDev pkgs.darwin.libresolv}/include" >> "$out/nix-support/cc-cflags"
+            echo "-L${lib.getLib pkgs.darwin.libresolv}/lib" >> "$out/nix-support/cc-ldflags"
+          '';
+        })
+    else
+      pkgs.stdenv.cc;
+
   treesitterPackages = with pkgs; [
     # TODO: not entirely sure which of these fixed it
     # but we did move to clang++, so maybe of the last 2?
@@ -102,7 +116,7 @@ let
     libclang
     clangStdenv
 
-    stdenv.cc
+    cc
     tree-sitter
   ];
 
@@ -182,7 +196,7 @@ let
           ]
       )
       ++ [
-        "extra_path = {'${stdenv.cc}/bin', '${tree-sitter}/bin'},"
+        "extra_path = {'${cc}/bin', '${tree-sitter}/bin'},"
         "})"
         "EOF"
       ]
