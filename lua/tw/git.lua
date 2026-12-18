@@ -157,7 +157,18 @@ end
 
 local pending_jump_to_hunk = false
 
-local github_diffview_highlights = {
+local diffview_highlights = {
+	inline = {
+		{ "DiffviewDiffDelete", "DiffDelete" },
+	},
+	inline_github = {
+		{ "DiffviewDiffDelete", "DiffDelete" },
+		{ "DiffviewDiffUnifiedDeleteInline", "TwDiffviewDeleteText" },
+		{ "DiffviewDiffUnifiedAddInline", "TwDiffviewAddText" },
+		-- Diffview+ before v0.40 used these groups on modified new lines.
+		{ "DiffviewDiffChange", "DiffAdd" },
+		{ "DiffviewDiffTextInline", "TwDiffviewAddText" },
+	},
 	a = {
 		{ "DiffChange", "DiffDelete" },
 		{ "DiffText", "TwDiffviewDeleteText" },
@@ -169,9 +180,15 @@ local github_diffview_highlights = {
 }
 
 local function set_diffview_highlights(winid, ctx)
-	local colorscheme = vim.g.colors_name or ""
-	local highlights = github_diffview_highlights[ctx.symbol]
-	if not colorscheme:match("^github_") or not ctx.layout_name:match("^diff2_") or not highlights then
+	local github_theme = (vim.g.colors_name or ""):match("^github_")
+	local highlights
+	if ctx.layout_name:match("^diff1_inline") and ctx.symbol == "b" then
+		-- Enhanced highlighting uses a dim deletion group for split filler.
+		highlights = github_theme and diffview_highlights.inline_github or diffview_highlights.inline
+	elseif ctx.layout_name:match("^diff2_") and github_theme then
+		highlights = diffview_highlights[ctx.symbol]
+	end
+	if not highlights then
 		return
 	end
 
@@ -187,7 +204,7 @@ local function set_diffview_highlights(winid, ctx)
 	vim.wo[winid].winhl = winhl
 end
 
-local function configureDiffview()
+ function M.setupDiffview()
 	local actions = require("diffview.actions")
 	require("diffview").setup({
 		-- Lines unique to the old buffer are removals, even though Vim labels them DiffAdd.
@@ -196,10 +213,12 @@ local function configureDiffview()
 			default = { layout = "diff1_inline" },
 			file_history = { layout = "diff1_inline" },
 			cycle_layouts = {
-				default = { "diff2_horizontal", "diff1_inline", "diff2_vertical" },
+				default = { "diff1_inline", "diff2_horizontal" },
 			},
 			inline = {
 				style = "unified",
+				deletion_highlight = "full_width",
+				fold_unchanged = true,
 			},
 		},
 		hooks = {
@@ -278,7 +297,6 @@ end
 
 function M.setup()
 	configureGitsigns()
-	configureDiffview()
 
 	-- Register keymaps that don't depend on gitsigns globally so they work
 	-- even on blank or non-git-tracked buffers (e.g. right after opening Vim).
@@ -338,8 +356,84 @@ function M.gpp()
 	vim.cmd("Git push")
 end
 
-function M.toggleGitStatus()
+local pending_branch_diffs = {}
+
+local function open_labeled_diff(label, args)
 	local diffview = require("diffview")
+	local diffview_lib = require("diffview.lib")
+	local previous_view = diffview_lib.get_current_view()
+	diffview.open(args)
+	local view = diffview_lib.get_current_view()
+	if view and view ~= previous_view then
+		vim.t[view.tabpage].tw_diff_label = label
+	end
+end
+
+function M.openBranchDiff()
+	local root = vim.fs.root(0, ".git") or vim.fs.root(vim.fn.getcwd(), ".git")
+	if not root then
+		vim.notify("Branch diff requires a Git worktree", vim.log.levels.WARN)
+		return
+	end
+	if pending_branch_diffs[root] then
+		return
+	end
+	pending_branch_diffs[root] = true
+
+	local function git(args, on_exit)
+		local started = pcall(vim.system, vim.list_extend({ "git" }, args), {
+			cwd = root,
+			text = true,
+			env = { GIT_TERMINAL_PROMPT = "0" },
+		}, vim.schedule_wrap(on_exit))
+		if not started then
+			pending_branch_diffs[root] = nil
+			vim.notify("Could not start Git for branch diff", vim.log.levels.WARN)
+		end
+	end
+
+	local origin_head = "refs/remotes/origin/HEAD"
+	local function open_diff(tracking_ref, cached)
+		git({ "merge-base", "HEAD", tracking_ref }, function(base)
+			pending_branch_diffs[root] = nil
+			if base.code ~= 0 then
+				vim.notify("Could not find a merge base with origin's default branch", vim.log.levels.WARN)
+				return
+			end
+			if cached then
+				vim.notify(
+					"Could not refresh origin's default branch. Using the last fetched revision",
+					vim.log.levels.WARN
+				)
+			end
+			local branch = tracking_ref:gsub("^refs/remotes/", "")
+			open_labeled_diff(branch .. " merge base", { vim.trim(base.stdout), "-C" .. vim.fn.fnameescape(root) })
+		end)
+	end
+
+	git({ "ls-remote", "--symref", "origin", "HEAD" }, function(remote)
+		local branch = remote.code == 0 and remote.stdout:match("ref: refs/heads/([^\t\n]+)\tHEAD\n")
+		if not branch then
+			open_diff(origin_head, true)
+			return
+		end
+		local tracking_ref = "refs/remotes/origin/" .. branch
+		local fetch_args =
+			{ "fetch", "--no-tags", "--no-prune", "--no-recurse-submodules", "--no-write-fetch-head", "origin" }
+		table.insert(fetch_args, "+refs/heads/" .. branch .. ":" .. tracking_ref)
+		git(fetch_args, function(fetched)
+			if fetched.code ~= 0 then
+				open_diff(tracking_ref, true)
+				return
+			end
+			git({ "symbolic-ref", origin_head, tracking_ref }, function()
+				open_diff(tracking_ref, false)
+			end)
+		end)
+	end)
+end
+
+function M.toggleGitStatus()
 	local diffview_lib = require("diffview.lib")
 
 	local view = diffview_lib.get_current_view()
@@ -357,7 +451,7 @@ function M.toggleGitStatus()
 			else
 				-- Stale view; close and reopen
 				pcall(vim.cmd, "DiffviewClose")
-				diffview.open()
+				open_labeled_diff("Local changes")
 			end
 		end
 	else
@@ -368,7 +462,7 @@ function M.toggleGitStatus()
 		if has_fugitive then
 			vim.cmd("bunload " .. fugitive_buf)
 		else
-			diffview.open()
+			open_labeled_diff("Local changes")
 			-- diffview.emit("toggle_files")
 			-- vim.cmd("Git")
 		end

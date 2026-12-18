@@ -1,5 +1,14 @@
 local M = {}
 
+local function diff_label()
+	local label = vim.t.tw_diff_label
+	if label then
+		-- Treat percent signs in branch names as literal statusline text.
+		return "Diff · " .. label:gsub("%%", "%%%%")
+	end
+	return ""
+end
+
 -- Agent status component for lualine. Renders [<mode>#<idx>] when an
 -- agent instance is active; empty string otherwise.
 local function agent_status()
@@ -37,7 +46,7 @@ function M.setup_lualine(theme)
 					end,
 				},
 			},
-			lualine_b = { "branch", "diff", "diagnostics" },
+			lualine_b = { diff_label, "branch", "diff", "diagnostics" },
 			lualine_c = { "filename" },
 			lualine_x = {
 				agent_status,

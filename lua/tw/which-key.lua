@@ -331,7 +331,6 @@ local function mapKeys(wk)
 			remap = false,
 		},
 		{ "\\O", "<cmd>AerialToggle!<cr>", desc = "Toggle Outline", nowait = true, remap = false },
-		{ "\\S", "<cmd>Telescope git_status<cr>", desc = "Git Status (Telescope)", nowait = true, remap = false },
 		{ "\\b", "<cmd>Telescope git_branches<cr>", desc = "Branches", nowait = true, remap = false },
 		{ "\\j", "<cmd>Telescope jumplist<cr>", desc = "Jump List", nowait = true, remap = false },
 		{ "\\l", "<cmd>call ToggleLocationList()<cr>", desc = "Location List", nowait = true, remap = false },
@@ -383,6 +382,14 @@ local function mapKeys(wk)
 				vim.cmd("resize 10 | setl winfixheight")
 			end,
 			desc = "Neovim REPL",
+			nowait = true,
+			remap = false,
+		},
+    -- diffs
+		{
+			"\\S",
+			"<cmd>lua require('tw.git').openBranchDiff()<cr>",
+			desc = "Branch Diff Against Origin",
 			nowait = true,
 			remap = false,
 		},

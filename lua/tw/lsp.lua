@@ -26,6 +26,74 @@ local default_options = {
 }
 local options = vim.tbl_extend("force", {}, default_options)
 
+local function navigate(method, picker, opts)
+	local target = require("tw.telescope").diffview_edit_target()
+	local request = vim.lsp.buf[method]
+	if not target then
+		return (picker or request)(opts)
+	end
+
+	local api = vim.api
+	local from = vim.fn.getpos(".")
+	from[1] = api.nvim_get_current_buf()
+	local source_file = api.nvim_buf_get_name(from[1])
+	local tag = { tagname = vim.fn.expand("<cword>"), from = from }
+	local conf = require("telescope.config").values
+	opts = opts or {}
+	opts.get_selection_window = target
+	local function on_list(result)
+		local items = vim.tbl_filter(function(item)
+			if method == "references" and item.filename == source_file and item.lnum == from[2] then
+				return false
+			end
+			for _, pattern in ipairs(conf.file_ignore_patterns or {}) do
+				if item.filename:match(pattern) then
+					return false
+				end
+			end
+			return true
+		end, result.items)
+		if #items == 0 then
+			vim.notify("No other LSP locations found", vim.log.levels.INFO)
+			return
+		end
+		if #items == 1 then
+			local item = items[1]
+			local location = item.user_data
+			local uri = location and (location.uri or location.targetUri)
+			local buf = uri and vim.uri_to_bufnr(uri) or item.bufnr or vim.fn.bufadd(item.filename)
+			local win = target()
+			api.nvim_set_current_win(win)
+			vim.cmd("normal! m'")
+			vim.fn.settagstack(win, { items = { tag } }, "t")
+			vim.bo[buf].buflisted = true
+			api.nvim_win_set_buf(win, buf)
+			api.nvim_win_set_cursor(win, { item.lnum, item.col - 1 })
+			vim.cmd("normal! zv")
+			return
+		end
+
+		require("telescope.pickers")
+			.new(opts, {
+				prompt_title = result.title,
+				finder = require("telescope.finders").new_table({
+					results = items,
+					entry_maker = require("telescope.make_entry").gen_from_quickfix(opts),
+				}),
+				previewer = conf.qflist_previewer(opts),
+				sorter = conf.generic_sorter(opts),
+				push_cursor_on_edit = true,
+				push_tagstack_on_edit = true,
+			})
+			:find()
+	end
+	if method == "references" then
+		request(nil, { on_list = on_list })
+	else
+		request({ on_list = on_list })
+	end
+end
+
 local function setup_lsp_keymaps()
 	local group = vim.api.nvim_create_augroup("LspKeymaps", {
 		clear = true,
@@ -67,7 +135,7 @@ local function setup_lsp_keymaps()
 				{
 					"grr",
 					function()
-						telescope.lsp_references({ fname_width = 0.4 })
+						navigate("references", telescope.lsp_references, { fname_width = 0.4 })
 					end,
 					buffer = bufnr,
 					desc = "LSP: References",
@@ -75,7 +143,11 @@ local function setup_lsp_keymaps()
 				{
 					"gri",
 					function()
-						telescope.lsp_implementations({ fname_width = 0.4, reuse_win = true })
+						navigate(
+							"implementation",
+							telescope.lsp_implementations,
+							{ fname_width = 0.4, reuse_win = true }
+						)
 					end,
 					buffer = bufnr,
 					desc = "LSP: Implementation",
@@ -83,7 +155,11 @@ local function setup_lsp_keymaps()
 				{
 					"grt",
 					function()
-						telescope.lsp_type_definitions({ fname_width = 0.4, reuse_win = true })
+						navigate(
+							"type_definition",
+							telescope.lsp_type_definitions,
+							{ fname_width = 0.4, reuse_win = true }
+						)
 					end,
 					buffer = bufnr,
 					desc = "LSP: Type Definition",
@@ -99,7 +175,7 @@ local function setup_lsp_keymaps()
 				{
 					"gd",
 					function()
-						telescope.lsp_definitions({ fname_width = 0.4, reuse_win = true })
+						navigate("definition", telescope.lsp_definitions, { fname_width = 0.4, reuse_win = true })
 					end,
 					buffer = bufnr,
 					desc = "LSP: Definition",
@@ -132,7 +208,14 @@ local function setup_lsp_keymaps()
 					buffer = bufnr,
 					desc = "LSP: Outgoing Calls",
 				},
-				{ "gD", vim.lsp.buf.declaration, buffer = bufnr, desc = "LSP: Declaration" },
+				{
+					"gD",
+					function()
+						navigate("declaration")
+					end,
+					buffer = bufnr,
+					desc = "LSP: Declaration",
+				},
 				{
 					"gW",
 					function()

@@ -17,5 +17,8 @@ return {
 	{
 		"dlyongemallo/diffview-plus.nvim",
 		cmd = { "DiffviewOpen", "DiffviewClose", "DiffviewFileHistory" },
+		config = function()
+			require("tw.git").setupDiffview()
+		end,
 	},
 }

@@ -73,8 +73,8 @@ local function setOptions()
 	-- Don't pass messages to |ins-completion-menu|.
 	set.shortmess:append("c")
 
-	-- Open diffs vertically
-	set.diffopt = "vertical"
+	-- Open diffs vertically and show three context lines around changes.
+	set.diffopt = "vertical,context:3"
 
 	-- folding
 	set.foldmethod = "expr" -- fold based on treesitter
