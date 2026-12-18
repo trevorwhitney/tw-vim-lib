@@ -193,6 +193,8 @@ local function configureDiffview()
 		-- Lines unique to the old buffer are removals, even though Vim labels them DiffAdd.
 		enhanced_diff_hl = true,
 		view = {
+			default = { layout = "diff1_inline" },
+			file_history = { layout = "diff1_inline" },
 			cycle_layouts = {
 				default = { "diff2_horizontal", "diff1_inline", "diff2_vertical" },
 			},

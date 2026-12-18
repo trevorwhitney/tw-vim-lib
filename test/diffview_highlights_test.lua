@@ -64,6 +64,11 @@ test("layout cycle exposes unified inline diffs", function()
 	eq("unified", diffview_config.view.inline.style)
 end)
 
+test("unified inline diff is the default layout", function()
+	eq("diff1_inline", diffview_config.view.default.layout)
+	eq("diff1_inline", diffview_config.view.file_history.layout)
+end)
+
 test("old side uses red changed-line highlights", function()
 	diffview_config.hooks.diff_buf_win_enter(1, 10, {
 		symbol = "a",
