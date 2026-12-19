@@ -29,17 +29,19 @@ return {
 			keymap = {
 				preset = "default",
 				["<Tab>"] = {
+					"accept",
 					function(cmp)
-						if cmp.is_menu_visible() then
-							return cmp.select_and_accept()
-						end
 						local sidekick = package.loaded.sidekick
-						if sidekick and sidekick.nes_jump_or_apply() then
+						local inline_completion = vim.lsp.inline_completion
+						if
+							(sidekick and sidekick.nes_jump_or_apply())
+							or (inline_completion and inline_completion.get())
+						then
+							cmp.hide()
 							return true
 						end
-						local inline_completion = vim.lsp.inline_completion
-						return inline_completion and inline_completion.get()
 					end,
+					"select_and_accept",
 					"snippet_forward",
 					"fallback",
 				},

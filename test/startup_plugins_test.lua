@@ -107,24 +107,23 @@ test("Copilot inline completion enables the buffer scope on attach", function()
 	eq(nil, activations[1].filter.client_id, "buffer enablement requires a buffer-only filter")
 end)
 
-test("Blink Tab prefers its menu, then the next edit, then inline completion", function()
+test("Blink Tab gives predictions priority over an unselected menu", function()
 	local spec = dofile("lua/tw/plugins/cmp.lua")[1]
-	local tab = spec.opts.keymap["<Tab>"][1]
+	local keys = spec.opts.keymap["<Tab>"]
 	local previous_vim, previous_sidekick = vim, package.loaded.sidekick
-	local menu_visible, next_edit = true, true
-	local menu_calls, next_edit_calls, inline_calls = 0, 0, 0
+	local selected, next_edit, inline = true, true, true
+	local calls = {}
 	local cmp = {
-		is_menu_visible = function()
-			return menu_visible
+		accept = function()
+			return selected
 		end,
-		select_and_accept = function()
-			menu_calls = menu_calls + 1
-			return true
+		hide = function()
+			calls[#calls + 1] = "hide"
 		end,
 	}
 	package.loaded.sidekick = {
 		nes_jump_or_apply = function()
-			next_edit_calls = next_edit_calls + 1
+			calls[#calls + 1] = "next edit"
 			return next_edit
 		end,
 	}
@@ -132,25 +131,41 @@ test("Blink Tab prefers its menu, then the next edit, then inline completion", f
 		lsp = {
 			inline_completion = {
 				get = function()
-					inline_calls = inline_calls + 1
-					return true
+					calls[#calls + 1] = "inline"
+					return inline
 				end,
 			},
 		},
 	}
-	local accepted_menu = tab(cmp)
-	menu_visible = false
-	local accepted_edit = tab(cmp)
+	local function press_tab()
+		for _, key in ipairs(keys) do
+			if type(key) == "function" then
+				if key(cmp) then
+					return "prediction"
+				end
+			elseif not cmp[key] or cmp[key]() then
+				return key
+			end
+		end
+	end
+	local accepted_menu = press_tab()
+	selected = false
+	local accepted_edit = press_tab()
 	next_edit = false
-	local accepted_inline = tab(cmp)
+	local accepted_inline = press_tab()
+	inline = false
+	local accepted_first = press_tab()
 	_G.vim, package.loaded.sidekick = previous_vim, previous_sidekick
 
-	eq(true, accepted_menu, "consume Tab for the completion menu")
-	eq(true, accepted_edit, "consume Tab for the next edit")
-	eq(true, accepted_inline, "consume Tab for inline completion")
-	eq(1, menu_calls, "menu only when visible")
-	eq(2, next_edit_calls, "next edit only with no menu")
-	eq(1, inline_calls, "inline completion only with neither")
+	eq("accept", accepted_menu, "accept a highlighted completion first")
+	eq("prediction", accepted_edit, "an unselected menu yields to the next edit")
+	eq("prediction", accepted_inline, "inline completion is the next fallback")
+	eq("select_and_accept", accepted_first, "accept the first menu item when no prediction is available")
+	eq(
+		"next edit,hide,next edit,inline,hide,next edit,inline",
+		table.concat(calls, ","),
+		"hide the menu on prediction success"
+	)
 end)
 
 test("DAP add-ons do not load at startup", function()
