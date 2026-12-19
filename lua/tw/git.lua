@@ -339,9 +339,47 @@ function M.setup()
   ]])
 end
 
+local pending_gpp = {}
+
 function M.gpp()
-	vim.cmd("Git pull --rebase")
-	vim.cmd("Git push")
+	local git_dir = vim.fn.exists("*FugitiveGitDir") == 1 and vim.fn.FugitiveGitDir() or ""
+	local root
+	if git_dir ~= "" then
+		root = vim.fn.FugitiveWorkTree(git_dir)
+	else
+		root = vim.fs.root(0, ".git") or vim.fs.root(vim.fn.getcwd(), ".git")
+	end
+	if not root or root == "" then
+		vim.notify("Gpp requires a Git worktree", vim.log.levels.WARN)
+		return
+	end
+	if pending_gpp[root] then
+		vim.notify("Gpp is already running for this worktree", vim.log.levels.WARN)
+		return
+	end
+
+	vim.cmd("botright new")
+	local buf = vim.api.nvim_get_current_buf()
+	vim.bo[buf].bufhidden = "wipe"
+	local started, job = pcall(vim.fn.jobstart, "git pull --rebase && git push", {
+		cwd = root,
+		term = true,
+		env = { PATH = vim.env.VRNSH_ORIGINAL_PATH },
+		on_exit = vim.schedule_wrap(function()
+			pending_gpp[root] = nil
+			vim.cmd.checktime()
+			if git_dir ~= "" then
+				vim.fn.FugitiveDidChange(git_dir)
+			end
+		end),
+	})
+	if not started or job <= 0 then
+		vim.api.nvim_buf_delete(buf, { force = true })
+		vim.notify("Could not start the Gpp terminal", vim.log.levels.ERROR)
+		return
+	end
+	pending_gpp[root] = true
+	vim.cmd.startinsert()
 end
 
 local pending_branch_diffs = {}
