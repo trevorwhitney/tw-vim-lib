@@ -48,7 +48,12 @@ return {
 			},
 			snippets = { preset = "luasnip" },
 			signature = { enabled = true, trigger = { enabled = false } },
-			cmdline = { completion = { menu = { auto_show = true }, ghost_text = { enabled = false } } },
+			cmdline = {
+				keymap = {
+					["<Tab>"] = { "select_and_accept", "show_and_insert_or_accept_single" },
+				},
+				completion = { menu = { auto_show = true }, ghost_text = { enabled = false } },
+			},
 			sources = {
 				default = { "lsp", "path", "snippets", "buffer" },
 				per_filetype = {
