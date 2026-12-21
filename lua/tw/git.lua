@@ -358,13 +358,19 @@ function M.gpp()
 		return
 	end
 
+	local caller_path = vim.env.VRNSH_ORIGINAL_PATH
+	local env
+	if caller_path and caller_path ~= "" then
+		env = { PATH = caller_path }
+	end
+
 	vim.cmd("botright new")
 	local buf = vim.api.nvim_get_current_buf()
 	vim.bo[buf].bufhidden = "wipe"
 	local started, job = pcall(vim.fn.jobstart, "git pull --rebase && git push", {
 		cwd = root,
 		term = true,
-		env = { PATH = vim.env.VRNSH_ORIGINAL_PATH },
+		env = env,
 		on_exit = vim.schedule_wrap(function()
 			pending_gpp[root] = nil
 			vim.cmd.checktime()
@@ -375,7 +381,11 @@ function M.gpp()
 	})
 	if not started or job <= 0 then
 		vim.api.nvim_buf_delete(buf, { force = true })
-		vim.notify("Could not start the Gpp terminal", vim.log.levels.ERROR)
+		local message = "Could not start the Gpp terminal"
+		if not started then
+			message = message .. "\n" .. tostring(job)
+		end
+		vim.notify(message, vim.log.levels.ERROR)
 		return
 	end
 	pending_gpp[root] = true

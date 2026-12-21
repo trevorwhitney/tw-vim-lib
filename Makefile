@@ -79,6 +79,9 @@ test-plenary:
 	nvim --headless -u tests/minimal_init.lua \
 	  -c "PlenaryBustedDirectory tests/agent/ { minimal_init = 'tests/minimal_init.lua' }" \
 	  -c "qa!"
+	nvim --headless -u tests/minimal_init.lua \
+	  -c "PlenaryBustedDirectory tests/git/ { minimal_init = 'tests/minimal_init.lua' }" \
+	  -c "qa!"
 
 test-go:
 	@echo "Running Go tests..."
