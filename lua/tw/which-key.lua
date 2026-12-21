@@ -159,8 +159,8 @@ local function mapKeys(wk)
 		},
 		{
 			"<leader>tt",
-			":w<cr> :TestNearest<cr>",
-			desc = "Test Nearest",
+			"<cmd>TestThis<cr>",
+			desc = "Test This",
 			remap = false,
 		},
 		{

@@ -1,8 +1,7 @@
 local M = {}
 local _options = {}
 
-M.default_colorscheme = { light = "github_light", dark = "github_dark" }
-
+M.default_colorscheme = { light = "catppuccin", dark = "catppuccin" }
 function M.set(opts)
 	_options = opts
 end

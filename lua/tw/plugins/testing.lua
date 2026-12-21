@@ -1,7 +1,7 @@
 return {
 	{
 		"vim-test/vim-test",
-		cmd = { "TestNearest", "TestFile", "TestSuite", "TestLast", "TestVisit" },
+		cmd = { "TestNearest", "TestFile", "TestSuite", "TestLast", "TestVisit", "TestThis" },
 		dependencies = {
 			"tpope/vim-dispatch",
 			"nvim-lua/plenary.nvim",

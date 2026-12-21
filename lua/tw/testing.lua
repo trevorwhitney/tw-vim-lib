@@ -35,6 +35,67 @@ function M.get_test_project_root()
 	return vim.fn.getcwd()
 end
 
+local function go_file_test_names()
+	local names = {}
+	local function add_test_name(name)
+		for _, prefix in ipairs({ "Test", "Example", "Fuzz" }) do
+			if vim.startswith(name, prefix) and not name:sub(#prefix + 1, #prefix + 1):match("%l") then
+				table.insert(names, name)
+				return
+			end
+		end
+	end
+
+	local parser = vim.treesitter.get_parser(0, "go")
+	local tree = parser and parser:parse()[1]
+	if tree then
+		for node in tree:root():iter_children() do
+			if node:type() == "function_declaration" then
+				local name = node:field("name")[1]
+				if name then
+					add_test_name(vim.treesitter.get_node_text(name, 0))
+				end
+			end
+		end
+	else
+		-- The Go parser may still be installing on first startup.
+		for _, line in ipairs(vim.fn.getline(1, "$")) do
+			local name = line:match("^%s*func%s+([%w_\128-\255]+)%s*%(")
+			if name then
+				add_test_name(name)
+			end
+		end
+	end
+	return names
+end
+
+local function test_this()
+	vim.cmd("write")
+	local file = vim.fn.expand("%:p")
+	if vim.bo.filetype ~= "go" or vim.fn["test#determine_runner"](file) ~= "go#gotest" then
+		vim.cmd("TestNearest")
+		return
+	end
+
+	local row, col = unpack(vim.api.nvim_win_get_cursor(0))
+	local position = { file = file, line = row, col = col + 1 }
+	local nearest = vim.fn["test#base#nearest_test"](position, vim.g["test#go#patterns"])
+	if #nearest.test > 0 or #nearest.namespace > 0 then
+		vim.cmd("TestNearest")
+		return
+	end
+
+	local names = go_file_test_names()
+	if #names == 0 then
+		vim.notify("No Go tests found in this file", vim.log.levels.WARN)
+		return
+	end
+	-- Compile the package so tests can use helpers from other files, while
+	-- selecting only the tests declared in this buffer.
+	local filter = "^(" .. table.concat(names, "|") .. ")$"
+	vim.fn["test#run"]("nearest", { "-run", vim.fn.shellescape(filter), vim.fn.shellescape(vim.fs.dirname(file)) })
+end
+
 -- Without a multiplexer, :Dispatch falls back to running the command
 -- synchronously and popping open a quickfix window. That window shrinks the
 -- rows available to every edgebar, and the agent sidebar's fixed-height view
@@ -70,5 +131,10 @@ end
 
 function M.setup()
 	configure_vim_test()
+	vim.api.nvim_create_user_command(
+		"TestThis",
+		test_this,
+		{ desc = "Run the nearest test or the current Go test file" }
+	)
 end
 return M
